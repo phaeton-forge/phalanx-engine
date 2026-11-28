@@ -219,9 +219,16 @@ export class GameRoom {
   // one timer per absent player. Idle unless `config.absence` is set.
   private readonly commandContext: PlayerCommandContext;
   private absencePolicy: AbsencePolicy;
+  /** `'forfeit'` ends the match. `'keepBot'` leaves the stand-in in place. */
+  private absenceExpire: 'forfeit' | 'keepBot' = 'forfeit';
   private serverSession: ServerSimMatch | null = null;
   private readonly botPlayers: Set<string> = new Set();
   private readonly activeAbsences: Map<string, AbsenceRecord> = new Map();
+  /**
+   * Human slots left on a bot after a `keepBot` expiry. No timer is
+   * running. Cleared on return and when the match stops.
+   */
+  private readonly botHeldPlayers: Set<string> = new Set();
   private readonly absenceBudgets: Map<string, number> = new Map();
 
   /**
@@ -1215,7 +1222,9 @@ export class GameRoom {
     if (!this.config.absence) return;
     const player = this.players.get(playerId);
     if (!player || player.connected) return;
-    if (this.state !== 'playing' && !this.activeAbsences.has(playerId)) {
+    const absenceOpen =
+      this.activeAbsences.has(playerId) || this.botHeldPlayers.has(playerId);
+    if (this.state !== 'playing' && !absenceOpen) {
       return;
     }
     player.connected = true;
@@ -2064,6 +2073,14 @@ export class GameRoom {
   }
 
   /**
+   * @internal How an expired absence ends. Default `'forfeit'`.
+   * `'keepBot'` keeps the match and the stand-in bot. Not exported.
+   */
+  setAbsenceExpire(mode: 'forfeit' | 'keepBot'): void {
+    this.absenceExpire = mode;
+  }
+
+  /**
    * Attach the server simulation for this room. Called from `match-created`,
    * before `start()`.
    */
@@ -2140,6 +2157,8 @@ export class GameRoom {
   /**
    * Task 10 expiry after a server-sim bot has been standing in.
    * Disconnect forfeit, or abandoned when every human is already gone.
+   * `absenceExpire: 'keepBot'` leaves the slot on the bot instead, until
+   * the player returns. The timer is already cleared by the expiry path.
    */
   forfeitAbsent(playerId: string): void {
     this.expireAbsenceDefault(playerId);
@@ -2170,6 +2189,8 @@ export class GameRoom {
     const absence = this.config.absence;
     if (!absence || this.state !== 'playing') return;
     if (this.botPlayers.has(playerId)) return;
+    // The window already expired into a stand-in. Do not arm it again.
+    if (this.botHeldPlayers.has(playerId)) return;
     if (this.activeAbsences.has(playerId)) return;
 
     const budgetLeft =
@@ -2197,8 +2218,12 @@ export class GameRoom {
 
   /** Stop the timer and charge the elapsed time against the budget. */
   private returnFromAbsence(playerId: string): void {
+    const held = this.botHeldPlayers.delete(playerId);
     const record = this.activeAbsences.get(playerId);
-    if (!record) return;
+    if (!record) {
+      if (held) this.absencePolicy.onReturn(playerId);
+      return;
+    }
     clearTimeout(record.timer);
     this.activeAbsences.delete(playerId);
     const elapsed = Math.max(0, Date.now() - record.startedAt);
@@ -2235,13 +2260,18 @@ export class GameRoom {
       this.endMatch({ reason: 'abandoned' });
       return;
     }
+    if (this.absenceExpire === 'keepBot') {
+      this.botHeldPlayers.add(playerId);
+      return;
+    }
     this.endMatch({ reason: 'disconnect', loserIds: [playerId] });
   }
 
   /**
    * Drop every running absence and report each as a return. The default
    * `onReturn` does nothing. Task 11 uses it to drop a bot controller
-   * when the match ends before the window expires.
+   * when the match ends. A `keepBot` slot whose window already expired
+   * is reported the same way, and its id is dropped so stop is idempotent.
    */
   private clearAbsenceTimers(): void {
     const returned: string[] = [];
@@ -2250,6 +2280,10 @@ export class GameRoom {
       returned.push(record.playerId);
     }
     this.activeAbsences.clear();
+    for (const playerId of this.botHeldPlayers) {
+      if (!returned.includes(playerId)) returned.push(playerId);
+    }
+    this.botHeldPlayers.clear();
     for (const playerId of returned) {
       this.absencePolicy.onReturn(playerId);
     }

@@ -584,6 +584,127 @@ describe('GameRoom absence timer', () => {
     expect(room.getMatchInfo().state).toBe('playing');
   });
 
+  it('forfeits after the window when absenceExpire is forfeit', () => {
+    const { room, log } = duel(DEFAULT_ABSENCE);
+    room.setAbsenceExpire('forfeit');
+    room.handleDisconnect('sock-p1');
+    vi.advanceTimersByTime(119_999);
+    expect(room.getMatchInfo().state).toBe('playing');
+    vi.advanceTimersByTime(1);
+    expect(room.getMatchInfo().state).toBe('finished');
+    expect(matchEndPayload(events(log, 'match-end').at(-1))).toEqual({
+      reason: 'disconnect',
+      winnerTeamId: 1,
+    });
+  });
+
+  it('keeps the slot on the bot and restores human control on return', () => {
+    const calls: string[] = [];
+    const { room, log } = duel(DEFAULT_ABSENCE);
+    room.setAbsenceExpire('keepBot');
+    room.setAbsencePolicy({
+      onAbsent: (playerId: string) => {
+        calls.push(`absent:${playerId}`);
+      },
+      onReturn: (playerId: string) => {
+        calls.push(`return:${playerId}`);
+      },
+      onExpire: (playerId: string) => {
+        calls.push(`expire:${playerId}`);
+        room.forfeitAbsent(playerId);
+      },
+    });
+    room.handleDisconnect('sock-p1');
+    vi.advanceTimersByTime(120_000);
+    expect(room.getMatchInfo().state).toBe('playing');
+    expect(room.getAbsences()).toEqual([]);
+    expect(events(log, 'match-end')).toHaveLength(0);
+    expect(calls).toEqual(['absent:p1', 'expire:p1']);
+
+    expect(room.pause('p2')).toBe(true);
+    expect(room.resume('p2')).toBe(true);
+    vi.advanceTimersByTime(180_000);
+    expect(calls).toEqual(['absent:p1', 'expire:p1']);
+    expect(room.getMatchInfo().state).toBe('playing');
+    expect(room.getAbsences()).toEqual([]);
+
+    expect(room.handleReconnect('p1', 'sock-p1b')).toBe(true);
+    expect(calls).toEqual(['absent:p1', 'expire:p1', 'return:p1']);
+    expect(room.getMatchInfo().state).toBe('playing');
+
+    room.handleDisconnect('sock-p1b');
+    expect(calls).toEqual(['absent:p1', 'expire:p1', 'return:p1', 'absent:p1']);
+    expect(room.getAbsences()).toHaveLength(1);
+    expect(room.getMatchInfo().state).toBe('playing');
+  });
+
+  it('restores human control when a keepBot player messages during pause', () => {
+    const calls: string[] = [];
+    const { room } = duel(DEFAULT_ABSENCE);
+    room.setAbsenceExpire('keepBot');
+    room.setAbsencePolicy({
+      onAbsent: (playerId: string) => {
+        calls.push(`absent:${playerId}`);
+      },
+      onReturn: (playerId: string) => {
+        calls.push(`return:${playerId}`);
+      },
+      onExpire: (playerId: string) => {
+        room.forfeitAbsent(playerId);
+      },
+    });
+    room.handleDisconnect('sock-p1');
+    vi.advanceTimersByTime(120_000);
+    expect(room.pause('p2')).toBe(true);
+    room.updatePlayerActivity('p1');
+    expect(calls).toEqual(['absent:p1', 'return:p1']);
+    expect(room.getAbsences()).toEqual([]);
+    expect(
+      room.getMatchInfo().players.find((player) => player.id === 'p1')
+        ?.connected
+    ).toBe(true);
+    expect(room.getMatchInfo().state).toBe('paused');
+  });
+
+  it('abandons a keepBot match when every human is gone', () => {
+    const { room, log } = duel(DEFAULT_ABSENCE);
+    room.setAbsenceExpire('keepBot');
+    room.handleDisconnect('sock-p2');
+    room.handleDisconnect('sock-p1');
+    vi.advanceTimersByTime(120_000);
+    expect(matchEndPayload(events(log, 'match-end').at(-1))).toEqual({
+      reason: 'abandoned',
+    });
+    expect(events(log, 'match-end')).toHaveLength(1);
+    expect(room.getMatchInfo().state).toBe('finished');
+    vi.advanceTimersByTime(120_000);
+    expect(events(log, 'match-end')).toHaveLength(1);
+  });
+
+  it('reports onReturn once when stop clears a keepBot slot', () => {
+    const returned: string[] = [];
+    const { room } = duel(DEFAULT_ABSENCE);
+    room.setAbsenceExpire('keepBot');
+    room.setAbsencePolicy({
+      onAbsent: () => {},
+      onReturn: (playerId: string) => {
+        returned.push(playerId);
+      },
+      onExpire: (playerId: string) => {
+        room.forfeitAbsent(playerId);
+      },
+    });
+    room.handleDisconnect('sock-p1');
+    vi.advanceTimersByTime(120_000);
+    expect(returned).toEqual([]);
+    expect(room.getAbsences()).toEqual([]);
+    room.stop();
+    expect(returned).toEqual(['p1']);
+    expect(room.getAbsences()).toEqual([]);
+    room.stop();
+    expect(returned).toEqual(['p1']);
+  });
+
   it('reports onReturn when stop or endMatch clears an absence', () => {
     const stopped: string[] = [];
     const stopping = duel(DEFAULT_ABSENCE);

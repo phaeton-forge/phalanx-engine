@@ -96,6 +96,34 @@ function onceEvent<T>(socket: Socket, event: string): Promise<T> {
   });
 }
 
+function slotControllerMode(
+  command: { type: string; data: unknown },
+  slot: number
+): string | undefined {
+  if (command.type !== 'setController') return undefined;
+  const data = command.data;
+  if (typeof data !== 'object' || data === null || !('p' in data)) {
+    return undefined;
+  }
+  const payload = data.p;
+  if (typeof payload !== 'object' || payload === null) return undefined;
+  if (!('slot' in payload) || payload.slot !== slot) return undefined;
+  if (!('mode' in payload) || typeof payload.mode !== 'string') {
+    return undefined;
+  }
+  return payload.mode;
+}
+
+async function waitUntil(check: () => boolean, label: string): Promise<void> {
+  const deadline = Date.now() + 4000;
+  while (!check()) {
+    if (Date.now() > deadline) {
+      throw new Error(`timed out waiting for ${label}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  }
+}
+
 function twoHumans(hostId: string, guestId: string) {
   return {
     gameId: 'relay-fixture',
@@ -767,6 +795,71 @@ describe('SimHost', () => {
     const ended = onceEvent<{ reason: string }>(guest, 'match-end');
     host.disconnect();
     expect((await ended).reason).toBe('disconnect');
+  });
+
+  it('keeps the stand-in bot when absenceExpire is keepBot', async () => {
+    const server = await startServer({
+      absence: { windowMs: 80, matchBudgetMs: 5000 },
+      sim: relaySim({ mode: 'inProcess' }),
+    });
+    const host = await connect(server.getPort());
+    const guest = await connect(server.getPort());
+    const created = onceEvent<{ code: string }>(host, 'room-created');
+    host.emit('room-create', {
+      playerId: 'h1',
+      username: 'h1',
+      matchConfig: {
+        ...twoHumans('h1', 'h2'),
+        absencePolicy: 'walker',
+        absenceExpire: 'keepBot',
+      },
+    });
+    const room = await created;
+    const hostStart = onceEvent(host, 'game-start');
+    const guestStart = onceEvent<{ matchId: string }>(guest, 'game-start');
+    guest.emit('room-join', {
+      playerId: 'h2',
+      username: 'h2',
+      code: room.code,
+    });
+    await hostStart;
+    const started = await guestStart;
+    host.emit('client-ready');
+    guest.emit('client-ready');
+    await onceEvent(guest, 'commands-batch');
+
+    const modes: string[] = [];
+    let ended = false;
+    guest.on('commands-batch', (batch: CommandsBatchEvent) => {
+      for (const command of batch.commands) {
+        const mode = slotControllerMode(command, 0);
+        if (mode !== undefined) modes.push(mode);
+      }
+    });
+    guest.on('match-end', () => {
+      ended = true;
+    });
+    host.disconnect();
+    await waitUntil(() => modes.includes('bot'), 'bot controller');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(ended).toBe(false);
+    expect(modes).toEqual(['bot']);
+    expect(server.getActiveMatches()).toHaveLength(1);
+
+    const returned = await connect(server.getPort());
+    const status = onceEvent<{ success: boolean }>(
+      returned,
+      'reconnect-status'
+    );
+    returned.emit('reconnect-match', {
+      playerId: 'h1',
+      matchId: started.matchId,
+    });
+    expect(await status).toEqual({ success: true });
+    await waitUntil(() => modes.includes('human'), 'human controller');
+    expect(ended).toBe(false);
+    expect(modes).toEqual(['bot', 'human']);
+    expect(server.getActiveMatches()).toHaveLength(1);
   });
 
   it('names each bot command by its slot', async () => {

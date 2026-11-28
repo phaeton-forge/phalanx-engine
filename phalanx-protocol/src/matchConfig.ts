@@ -45,4 +45,11 @@ export type ServerRoomMatchConfig<
   inputDelayTicks?: number;
   /** Bot policy used when an absent human is replaced. Requires `absence`. */
   absencePolicy?: string;
+  /**
+   * What the absence window does when it expires. `'forfeit'` (default)
+   * ends the match. `'keepBot'` leaves the slot on `absencePolicy` until
+   * the player returns, and requires `absencePolicy`. Every human gone
+   * is still abandoned.
+   */
+  absenceExpire?: 'forfeit' | 'keepBot';
 } & Extra;

@@ -257,13 +257,21 @@ an internal `AbsencePolicy` seam that is not exported.
   `absence` off,
   that message does not set `connected` back to true.
 - On expiry, if every human is absent: `endMatch({ reason: 'abandoned' })`
-  with no winner. Otherwise
+  with no winner. Otherwise the default
+  (`matchConfig.absenceExpire` omitted or `'forfeit'`) is
   `endMatch({ reason: 'disconnect', loserIds: [playerId] })`.
   `winnerTeamId` is included when the caller passed a real team, or when
   `loserIds` leaves exactly one team that contains no loser (omitted in
   FFA when more than one team remains). An unknown `winnerTeamId` returns
   false, logs a warning, and leaves the match `playing`. Event order is
   `match-end`, then `match-ended`.
+- `absenceExpire: 'keepBot'` requires `absencePolicy`. The window and
+  `player-absent` are unchanged. When any human is still connected, expiry
+  does not end the match: the timer is cleared, it does not fire again,
+  and the slot stays on the stand-in bot. A later return
+  (`handleReconnect`, or a message on the bound socket, including while
+  `paused`) sets the controller back to `human`. Every human gone is still
+  `abandoned`.
 - `tickMode: 'event'` does not run `checkPlayerTimeouts`, so only a socket
   drop starts the timer.
 - `GameRoom.getAbsences()` returns the current rows with the same

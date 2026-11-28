@@ -516,6 +516,9 @@ export class Phalanx extends EventEmitter {
       }
     );
     room.attachServerSim(session);
+    if (prepared.absenceExpire !== undefined) {
+      room.setAbsenceExpire(prepared.absenceExpire);
+    }
     const policyName = prepared.absencePolicy;
     if (policyName !== undefined && this.config.absence) {
       room.setAbsencePolicy({
