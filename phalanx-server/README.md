@@ -463,10 +463,13 @@ Relay rooms are not on that thread. A normal `close` is not a
 to drop them, then closes the host.
 
 When `absence` is set and the room config includes `absencePolicy`, an
-absent human is driven by that bot policy until the absence window expires,
-then the absence forfeit still runs (`disconnect`, or `abandoned` when
-every human is gone). Return before expiry restores `human`. Without
-`absencePolicy`, expiry ends the match immediately.
+absent human is driven by that bot policy until the absence window expires.
+`absenceExpire` defaults to `'forfeit'`: expiry still ends the match
+(`disconnect`, or `abandoned` when every human is gone). `'keepBot'`
+requires `absencePolicy` and leaves the slot on that bot until the player
+returns, which restores `human`. A match with no human still connected
+still ends as `abandoned`. Without `absencePolicy`, expiry ends the match
+immediately.
 
 ## Event Hooks
 

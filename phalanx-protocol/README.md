@@ -30,6 +30,8 @@ controller change. Bot ids are `bot:<slot>` (`BOT_PLAYER_ID_PREFIX`,
 Slot shapes (`HumanSlotConfig`, `BotSlotConfig`, `SlotConfig`,
 `BotHostSide`) and `ServerRoomMatchConfig` are defined here. `SimMode`
 and `MatchConfigBase` stay in the runtime.
+`ServerRoomMatchConfig.absenceExpire` is optional `'forfeit' | 'keepBot'`
+(default `'forfeit'`). `'keepBot'` requires `absencePolicy`.
 
 `ServerSimHook` is the only type the relay uses to run a simulation.
 `createServerSim` (`@phalanx-engine/runtime/server`, re-exported from

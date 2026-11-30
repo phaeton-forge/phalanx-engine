@@ -13,6 +13,8 @@ export interface PreparedServerMatch {
   readonly teams: QueuedPlayer[][];
   readonly inputDelayTicks: number;
   readonly absencePolicy?: string;
+  /** Omitted means `'forfeit'`, the same as an explicit `'forfeit'`. */
+  readonly absenceExpire?: 'forfeit' | 'keepBot';
   readonly extras: Readonly<Record<string, number>>;
   /** Human player ids still waiting for a socket, besides the creator. */
   readonly waitingHumanIds: readonly string[];
@@ -27,6 +29,7 @@ const KNOWN_KEYS = new Set([
   'slots',
   'inputDelayTicks',
   'absencePolicy',
+  'absenceExpire',
 ]);
 
 function fail(message: string): ParseMatchResult {
@@ -239,6 +242,17 @@ export function parseServerMatch(options: {
     }
     absencePolicy = absenceRaw;
   }
+  const expireRaw = raw['absenceExpire'];
+  let absenceExpire: 'forfeit' | 'keepBot' | undefined;
+  if (expireRaw !== undefined) {
+    if (expireRaw !== 'forfeit' && expireRaw !== 'keepBot') {
+      return fail("absenceExpire must be 'forfeit' or 'keepBot'");
+    }
+    absenceExpire = expireRaw;
+  }
+  if (absenceExpire === 'keepBot' && absencePolicy === undefined) {
+    return fail("absenceExpire 'keepBot' requires absencePolicy");
+  }
   const allowed = new Set(game.configKeys);
   const extras: Record<string, number> = {};
   for (const key of Object.keys(raw).sort()) {
@@ -277,6 +291,7 @@ export function parseServerMatch(options: {
       teams,
       inputDelayTicks,
       ...(absencePolicy !== undefined ? { absencePolicy } : {}),
+      ...(absenceExpire !== undefined ? { absenceExpire } : {}),
       extras,
       waitingHumanIds,
     },

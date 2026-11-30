@@ -14,6 +14,7 @@ export const ENGINE_MATCH_CONFIG_KEYS = new Set([
   'inputDelayTicks',
   'simMode',
   'absencePolicy',
+  'absenceExpire',
 ]);
 
 export interface RegisteredGame {

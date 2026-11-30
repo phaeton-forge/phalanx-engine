@@ -247,10 +247,14 @@ extra key is rejected. The server fills `matchId`, `seed`, `side`,
 `simVersion`, and `inputDelayTicks`; those cannot be client extras.
 
 `room-create` opts in with `matchConfig: { gameId, simMode: 'server', slots,
-inputDelayTicks?, absencePolicy? }`. Omitted `matchConfig` stays the
-two-human relay room. `GameDefinition.id` is the `gameId`. At startup the
-server checks that each game's `tickRate` equals the resolved server
-`tickRate` and that `tickMode` is continuous, and throws otherwise.
+inputDelayTicks?, absencePolicy?, absenceExpire? }`. `absenceExpire` is
+`'forfeit'` (default) or `'keepBot'`. `'keepBot'` requires `absencePolicy`
+and leaves the slot bot-controlled when the absence window ends, unless
+every human is gone (see [reconnect.md](./reconnect.md)). Omitted
+`matchConfig` stays the two-human relay room. `GameDefinition.id` is the
+`gameId`. At startup the server checks that each game's `tickRate` equals
+the resolved server `tickRate` and that `tickMode` is continuous, and
+throws otherwise.
 
 Slots come from
 `matchConfig`. Practice rooms and matchmaking auto-fill are not in this
