@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.2 — 2026-11-30
+
+### @phalanx-engine/server
+
+Optional `ServerRoomMatchConfig.absenceExpire` (`'forfeit'` by default,
+`'keepBot'`). With `'keepBot'` an absent player's slot stays on a bot
+after the absence window instead of ending the match. A return still
+gives control back to the player (#99).
+
 ## 0.3.1 — 2026-10-30
 
 ### @phalanx-engine/client
